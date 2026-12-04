@@ -2,6 +2,10 @@ classdef SettingsGUI < uix.Panel
     %SettingsGUI - Settings GUI allows to modify Dependency Entries
     %See also DependencyHandler
     
+    properties
+        ReturnFocusTo = []
+    end
+
     properties (Access = protected)
         table
         noUpdate
@@ -40,7 +44,7 @@ classdef SettingsGUI < uix.Panel
             idx=event.Indices(1);
             depName=tbl.Data{idx,1};
             entry=tbl.Data{idx,2};
-            DependencyHandler.Instance.SetDependency(depName,entry)
+            obj.updatePath(depName,entry);
         end
         
         function cellSelected(obj,tbl,event)
@@ -55,14 +59,16 @@ classdef SettingsGUI < uix.Panel
                switch(DependencyHandler.Instance.RequestLibrary(depName))
                    case 'file'
                        [filename, filepath]=uigetfile('*.*',depName);
-                       entry = fullfile(filepath, filename);
+                       if ~isequal(filename,0)
+                           entry = fullfile(filepath, filename);
+                       end
                    case 'folder'
                        entry=uigetdir([],depName);
                    case 'internal'
                        warning('variable cannot be changed');
                end
                if(~isempty(entry) && ~isequal(entry,0))
-                   DependencyHandler.Instance.SetDependency(depName,entry);
+                   obj.updatePath(depName,entry);
                end
                obj.refreshTable();
             end
@@ -70,6 +76,13 @@ classdef SettingsGUI < uix.Panel
             
         end
         
+        function updatePath(obj,depName,entry)
+            DependencyHandler.Instance.SetDependency(depName,entry);
+            if isscalar(obj.ReturnFocusTo) && isgraphics(obj.ReturnFocusTo,'figure')
+                figure(obj.ReturnFocusTo);
+            end
+        end
+
         function newDependencyRequested(obj,~,~)
             obj.refreshTable();
         end

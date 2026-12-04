@@ -12,6 +12,8 @@ classdef MainGUI < handle
         hBox
         treeNodes
         pipelineTree
+        useNativeTree
+        frontTimer
         mainView
         fileMenu
         configMenu
@@ -53,15 +55,7 @@ classdef MainGUI < handle
                 DependencyHandler.Instance.LoadDependencyFile(settingsPath);
             end
 
-            % Register the VERA_SuperModel companion tool (a standalone
-            % multi-subject viewer, not part of the pipeline itself) as a
-            % configurable dependency so its install location shows up
-            % under Configuration > Settings even before it has ever been
-            % set. See also launchSuperModelViewer. SettingsGUI's table
-            % leaves an unresolved dependency's Value cell blank, so give
-            % it a visible placeholder ('.') rather than nothing - '.' is
-            % treated as "not actually configured" by
-            % refreshSuperModelAvailability, not a real install path.
+            % Settings displays '.' until the viewer folder is configured.
             DependencyHandler.Instance.PostDepencenyRequest('VERA_SuperModel','folder');
             if ~DependencyHandler.Instance.IsDependency('VERA_SuperModel')
                 DependencyHandler.Instance.SetDependency('VERA_SuperModel','.');
@@ -69,7 +63,15 @@ classdef MainGUI < handle
 
             obj.viewTabs     = containers.Map();
             obj.hBox         = uix.HBoxFlex('Parent',    obj.window);
-            obj.pipelineTree = uiw.widget.Tree('Parent', obj.hBox,'MouseClickedCallback',@obj.treeClick);
+            % R2025a added uitree support in classic figure-based apps.
+            obj.useNativeTree = exist('isMATLABReleaseOlderThan','file') ~= 0 && ~isMATLABReleaseOlderThan('R2025a');
+            if obj.useNativeTree
+                obj.pipelineTree = uitree('Parent',obj.hBox, ...
+                    'SelectionChangedFcn',@(~,e) obj.nativeTreeAction(e.SelectedNodes,false), ...
+                    'DoubleClickedFcn',@(~,e) obj.nativeTreeAction(e.InteractionInformation.Node,true));
+            else
+                obj.pipelineTree = uiw.widget.Tree('Parent',obj.hBox,'MouseClickedCallback',@obj.treeClick);
+            end
             obj.mainView     = uitabgroup('Parent',      obj.hBox);
             obj.hBox.Widths  = [200 -1];
             % empty views
@@ -94,47 +96,88 @@ classdef MainGUI < handle
             obj.multiSubjectMenuContent.PrepareSuperModel = uimenu(obj.multiSubjectMenu,'Label','Prepare Project for Multi-Subject Viewer...', 'Enable','off','MenuSelectedFcn',@(~,~,~)obj.prepareForSuperModelViewer());
             obj.refreshSuperModelAvailability();
 
-            obj.pipelineTree.Root.Name = 'Project';
-            obj.treeNodes.Input        = uiw.widget.TreeNode('Name','Input',      'Parent',obj.pipelineTree.Root); % ,'UserData',0
-            obj.treeNodes.Processing   = uiw.widget.TreeNode('Name','Processing', 'Parent',obj.pipelineTree.Root);
-            obj.treeNodes.Output       = uiw.widget.TreeNode('Name','Output',     'Parent',obj.pipelineTree.Root);
+            if obj.useNativeTree
+                obj.treeNodes.Project    = uitreenode(obj.pipelineTree,'Text','Project');
+                obj.treeNodes.Input      = uitreenode(obj.treeNodes.Project,'Text','Input');
+                obj.treeNodes.Processing = uitreenode(obj.treeNodes.Project,'Text','Processing');
+                obj.treeNodes.Output     = uitreenode(obj.treeNodes.Project,'Text','Output');
+                expand(obj.treeNodes.Project);
+            else
+                obj.pipelineTree.Root.Name = 'Project';
+                obj.treeNodes.Input        = uiw.widget.TreeNode('Name','Input',      'Parent',obj.pipelineTree.Root); % ,'UserData',0
+                obj.treeNodes.Processing   = uiw.widget.TreeNode('Name','Processing', 'Parent',obj.pipelineTree.Root);
+                obj.treeNodes.Output       = uiw.widget.TreeNode('Name','Output',     'Parent',obj.pipelineTree.Root);
+            end
             
             warning on;
 
             obj.ProgressBarTool = UnifiedProgressBar(obj.window);
+            if strcmpi(figVisibility,'on')
+                obj.bringToFront();
+            end
 
         end
 
     end
 
     methods (Access = public)
+        function bringToFront(obj,retry)
+            if nargin < 2
+                retry = true;
+            end
+            if ~isempty(obj.frontTimer)
+                stop(obj.frontTimer);
+            end
+            drawnow;
+            if ~obj.canRaiseWindow()
+                return
+            end
+            figure(obj.window);
+            drawnow nocallbacks;
+            % The R2025a desktop can take focus back as a callback finishes.
+            if ~retry || ~obj.useNativeTree
+                return
+            end
+            if isempty(obj.frontTimer)
+                obj.frontTimer = timer('ExecutionMode','singleShot','StartDelay',0.35, ...
+                    'TimerFcn',@(~,~) obj.retryWindowFocus());
+                addlistener(obj.window,'ObjectBeingDestroyed',@(~,~) obj.deleteFrontTimer());
+            end
+            start(obj.frontTimer);
+        end
+
         function openProject(obj,~,~,varargin)
             %openProject - callback from openProject menu button
             if ~isempty(varargin)
                 folder=varargin{1};
             else
+                % Raise VERA once so the folder picker can take focus next.
+                obj.bringToFront(false);
                 folder=uigetdir(obj.getProjectDefaultPath(),'Select Project Folder');
             end
             
+            if isequal(folder,0)
+                return
+            end
+            obj.bringToFront(false);
+            opened = false;
             obj.ProgressBarTool.suspendGUIWithMessage('Opening Project...');
             try
-                if(folder ~= 0)
-                    obj.setProjectDefaultPath(folder);
-                    obj.closeProject();
+                obj.setProjectDefaultPath(folder);
+                obj.closeProject();
 
-                    [prj,pplFile]=Project.OpenProjectFromPath(folder);
-                    obj.ProjectRunner=Runner.CreateFromProject(prj);
-                    obj.createTreeView();
-                    obj.createViews(pplFile,prj);
-                    obj.configureAll();
-                    %obj.updateTreeView();
-                    %obj.Views.UpdateViews(obj.ProjectRunner.CurrentPipelineData);
-                    obj.fileMenuContent.CloseProject.Enable='on';
-                    if ~isdeployed
-                        obj.multiSubjectMenuContent.PrepareSuperModel.Enable='on';
-                    end
-                    obj.ProgressBarTool.resumeGUI();
+                [prj,pplFile]=Project.OpenProjectFromPath(folder);
+                obj.ProjectRunner=Runner.CreateFromProject(prj);
+                obj.createTreeView();
+                obj.createViews(pplFile,prj);
+                obj.configureAll();
+                %obj.updateTreeView();
+                %obj.Views.UpdateViews(obj.ProjectRunner.CurrentPipelineData);
+                obj.fileMenuContent.CloseProject.Enable='on';
+                if ~isdeployed
+                    obj.multiSubjectMenuContent.PrepareSuperModel.Enable='on';
                 end
+                opened = true;
 
             catch e
                 logPath = VERAErrorLog('openProject', e);
@@ -144,12 +187,17 @@ classdef MainGUI < handle
             delete(obj.componentMenu);
             obj.componentMenu=[];
             obj.ProgressBarTool.resumeGUI();
+            if opened
+                obj.bringToFront();
+            end
         end
 
         function reopenProject(obj,~,~)
             if isprop(obj.ProjectRunner,'Project')
                 folder = obj.ProjectRunner.Project.Path;
+                obj.bringToFront(false);
 
+                opened = false;
                 obj.ProgressBarTool.suspendGUIWithMessage('Opening Project...');
                 try
                     if(folder ~= 0)
@@ -167,7 +215,7 @@ classdef MainGUI < handle
                         if ~isdeployed
                             obj.multiSubjectMenuContent.PrepareSuperModel.Enable='on';
                         end
-                        obj.ProgressBarTool.resumeGUI();
+                        opened = true;
                     end
 
                 catch e
@@ -178,6 +226,9 @@ classdef MainGUI < handle
                 delete(obj.componentMenu);
                 obj.componentMenu=[];
                 obj.ProgressBarTool.resumeGUI();
+                if opened
+                    obj.bringToFront();
+                end
             else
                 error('Cannot reopen project! No project is currently open!')
             end
@@ -438,53 +489,22 @@ classdef MainGUI < handle
         end
 
         function openSettings(obj)
-            %openSettings - "Settings" menu callback. Opens SettingsGUI
-            %and, once that window is closed, persists any Dependency
-            %changes to settings.xml and refreshes dependency-gated menu
-            %items (e.g. the Multi-Subject Viewer launcher), since
-            %Dependency values can change while it's open.
+            if ~isempty(obj.frontTimer)
+                stop(obj.frontTimer);
+            end
             settingsGUI = SettingsGUI();
+            settingsGUI.ReturnFocusTo = obj.window;
             addlistener(settingsGUI.Parent, 'ObjectBeingDestroyed', @(~,~) obj.onSettingsClosed());
         end
 
         function onSettingsClosed(obj)
-            %onSettingsClosed - SettingsGUI's table only updates the
-            %in-memory DependencyHandler.Instance singleton
-            %(SetDependency) on edit - it never writes settings.xml
-            %itself. Previously that only happened in onClose/
-            %closeProject, so Dependencies configured here were invisible
-            %to anything that can't see this process's memory - notably
-            %the deployed Pipeline Designer, which launches as its own OS
-            %process (see openPipelineDesigner) and reads Dependencies
-            %solely from settings.xml on disk. Save immediately when this
-            %dialog closes so a freshly-configured Dependency is visible
-            %there without requiring the project or VERA itself to be
-            %closed first.
+            % The standalone Pipeline Designer reads dependencies from settings.xml.
             DependencyHandler.Instance.SaveDependencyFile(MainGUI.resolveSettingsPath());
             obj.refreshSuperModelAvailability();
         end
 
         function refreshSuperModelAvailability(obj)
-            %refreshSuperModelAvailability - Gray out the entire "Multi
-            %Subject" dropdown when the optional VERA_SuperModel
-            %Dependency isn't actually configured/found, since none of
-            %its menu items (Launch or Prepare) are useful without it.
-            %VERA_SuperModel is a standalone companion tool, not required
-            %for any part of the pipeline - everything else in VERA works
-            %normally whether or not it is set. '.' is the unresolved
-            %placeholder value (see constructor) - never treated as
-            %configured, even though it technically is an existing dir.
-            %
-            %Also gray out the whole dropdown (not just Launch) whenever
-            %isdeployed, regardless of whether VERA_SuperModel is
-            %configured - see launchSuperModelViewer for why Launch can
-            %never work there (VERA_SuperModel has no compiled build, only
-            %raw .m source, which a deployed app's MCR cannot execute).
-            %Prepare Project is itself just a file copy and would work
-            %fine deployed, but the whole feature is useless without
-            %Launch, so keep the entire dropdown's on/off state simple
-            %and consistent rather than enabling one option deployed users
-            %still can't do anything with.
+            % Enable the Multi Subject menu when MATLAB can launch the viewer.
             available = DependencyHandler.Instance.IsDependency('VERA_SuperModel') && ...
                 ~strcmp(DependencyHandler.Instance.GetDependency('VERA_SuperModel'),'.') && ...
                 exist(DependencyHandler.Instance.GetDependency('VERA_SuperModel'),'dir');
@@ -501,17 +521,9 @@ classdef MainGUI < handle
                 tooltipText = ['VERA_SuperModel is not configured. Get it from ' ...
                     'https://github.com/gtzook/VERA_SuperModel and set its install folder under Configuration > Settings.'];
             end
-            % LaunchSuperModel's own Enable is independent of whether a
-            % project is open, so it can mirror the dropdown's state
-            % directly here. PrepareSuperModel still needs a project open
-            % first - leave its Enable state to openProject/closeProject
-            % (also guarded there by isdeployed, so it never flips back on
-            % in a deployed app even once a project is opened).
+            % Only Prepare requires an open project.
             obj.multiSubjectMenuContent.LaunchSuperModel.Enable = obj.multiSubjectMenu.Enable;
-            % uimenu's Tooltip property is only supported under a
-            % uifigure - obj.window is a legacy figure() window, so this
-            % throws there. Not worth the whole MainGUI constructor
-            % failing over a hover tooltip - skip it if unsupported.
+            % Classic figure menus may lack tooltip support.
             try
                 obj.multiSubjectMenu.Tooltip = tooltipText;
                 obj.multiSubjectMenuContent.LaunchSuperModel.Tooltip = tooltipText;
@@ -520,17 +532,9 @@ classdef MainGUI < handle
         end
 
         function launchSuperModelViewer(obj)
-            %launchSuperModelViewer - "Launch Multi-Subject Viewer..."
-            %menu callback. Launches VERA_SuperModel, a standalone
-            %companion tool (separate repo) for viewing electrodes from
-            %several already-processed VERA projects together on one
-            %shared brain surface. Not part of VERA's own pipeline - its
-            %install location is resolved as a 'folder' Dependency,
-            %configurable under Configuration > Settings.
+            % View electrodes from multiple projects on a shared brain surface.
             if ~DependencyHandler.Instance.IsDependency('VERA_SuperModel') || ...
                     strcmp(DependencyHandler.Instance.GetDependency('VERA_SuperModel'),'.')
-                % '.' is the unresolved placeholder value set in the
-                % constructor - see refreshSuperModelAvailability.
                 warndlg('VERA_SuperModel is not configured yet. Set its install folder under Configuration > Settings, then try again.', ...
                     'Launch Multi-Subject Viewer');
                 return;
@@ -548,18 +552,6 @@ classdef MainGUI < handle
                 return;
             end
 
-            % Unlike PipelineDesigner (see openPipelineDesigner), VERA_SuperModel
-            % has no compiled/standalone build of its own - it only ever ships as
-            % raw launch_viewer.m source in a user-configured folder. A deployed
-            % VERA app runs inside the MATLAB Compiler Runtime, which can only
-            % execute code baked into its own CTF archive at compile time - it
-            % cannot parse/run arbitrary loose .m source discovered on disk at
-            % runtime, no matter what gets addpath'ed. Calling launch_viewer()
-            % below in that case previously failed silently (uncaught error in
-            % a menu callback - MATLAB just beeps, there's no console window in
-            % a deployed app to show the message), which is what "click the
-            % menu item, hear a beep, nothing happens" was actually caused by.
-            % Tell the user explicitly instead of attempting it.
             if isdeployed
                 warndlg(['The Multi-Subject Viewer (VERA_SuperModel) cannot be launched from this ' ...
                     'standalone/deployed VERA app - it only exists as raw MATLAB source, and this ' ...
@@ -568,20 +560,13 @@ classdef MainGUI < handle
                 return;
             end
 
-            % launch_viewer.m uses paths relative to its own folder (e.g.
-            % addpath(genpath('FileFunctions')), a relative javaaddpath),
-            % so it needs to run with that folder as the working
-            % directory - restore the caller's directory afterward.
+            % launch_viewer resolves its resources relative to the current folder.
             currentDir = pwd;
             cleanupObj = onCleanup(@() cd(currentDir)); %#ok<NASGU>
             cd(superModelPath);
             addpath(superModelPath);
 
-            % VERA_SuperModel's own folder picker (selectProjectFolders.m)
-            % calls a raw Swing JFileChooser method synchronously, which
-            % MATLAB auto-delegates to the AWT Event Dispatch Thread and
-            % reports with a harmless but noisy warning - suppress just
-            % for this call rather than editing that file.
+            % The viewer's Swing folder picker emits threading warnings.
             warnState = warning('off','all');
             cleanupWarn = onCleanup(@() warning(warnState)); %#ok<NASGU>
             try
@@ -593,20 +578,7 @@ classdef MainGUI < handle
         end
 
         function prepareForSuperModelViewer(obj)
-            %prepareForSuperModelViewer - "Prepare Project for
-            %Multi-Subject Viewer..." menu callback.
-            %
-            %VERA_SuperModel (see launchSuperModelViewer) always looks
-            %for a fixed file name - DataOutput/MNIbrain.mat - inside
-            %each project folder it's pointed at. VERA itself lets output
-            %component names (and therefore their saved .mat file names,
-            %see MatOutput.m) be customized per pipeline, so there is no
-            %way to guarantee that fixed name is used directly. Rather
-            %than changing VERA_SuperModel to match VERA's naming, this
-            %copies whichever DataOutput .mat file the user picks to that
-            %fixed name, so VERA_SuperModel's own unmodified file
-            %selection logic finds what it expects. No changes to
-            %VERA_SuperModel are required.
+            % The viewer expects DataOutput/MNIbrain.mat even when the pipeline uses a custom output name.
             if ~isprop(obj.ProjectRunner,'Project') || isempty(obj.ProjectRunner.Project)
                 warndlg('No project is currently open.', 'Prepare Project for Multi-Subject Viewer');
                 return;
@@ -633,14 +605,6 @@ classdef MainGUI < handle
                 return;
             end
             if ~any(strcmp(varNames,'electrodes'))
-                % VERA_SuperModel's loadSubj() unconditionally does
-                % elDef.Definition = electrodes.Definition right after
-                % load(data,'electrodes') - since load() silently warns
-                % rather than erroring when a variable isn't in the file,
-                % a surface-only .mat here would make the viewer crash
-                % with "Unrecognized variable 'electrodes'" once this
-                % subject is loaded, not just show the surface. Refuse
-                % rather than copy a file that is guaranteed to break it.
                 warndlg(sprintf(['"%s" has no electrodes variable, so the Multi-Subject Viewer would fail to load it.\n\n' ...
                     'Add an Electrode Definition/Location input to this output component in the pipeline (so it saves electrodes alongside surfaceModel), then try again.'], file), ...
                     'Prepare Project for Multi-Subject Viewer');
@@ -663,21 +627,31 @@ classdef MainGUI < handle
     end
     
     methods (Access = protected)
+        function deleteFrontTimer(obj)
+            stop(obj.frontTimer);
+            delete(obj.frontTimer);
+        end
+
+        function retryWindowFocus(obj)
+            % A closing project dialog can leave another figure current.
+            if obj.canRaiseWindow()
+                figure(obj.window);
+            end
+        end
+
+        function tf = canRaiseWindow(obj)
+            tf = isgraphics(obj.window,'figure') && strcmp(obj.window.Visible,'on') && ...
+                ~strcmp(obj.window.WindowState,'minimized') && ...
+                isempty(findall(groot,'Type','figure','WindowStyle','modal','Visible','on'));
+        end
+
         function closeProject(obj)
             %closeProject close project call delete all references save
             %everything cleanup
             delete(obj.Views);
             delete(obj.ProjectRunner);
-            delete(obj.treeNodes.Input.Children);
-            delete(obj.treeNodes.Processing.Children);
-            delete(obj.treeNodes.Output.Children);
-            
-            for v=values(obj.componentNodes)
-                delete(v{1});
-            end
+            obj.clearComponentNodes();
 
-            %obj.ProgressBarTool.ShowProgressBar(obj,30);
-            obj.componentNodes = containers.Map();
             for v = values(obj.viewTabs)
                 delete(v{1});
             end
@@ -688,7 +662,7 @@ classdef MainGUI < handle
             obj.fileMenuContent.CloseProject.Enable = 'off';
             obj.multiSubjectMenuContent.PrepareSuperModel.Enable = 'off';
             obj.removeTempPath();
-            obj.pipelineTree.Root.Name = 'Project';
+            obj.setTreeProjectName('Project');
             delete(obj.componentMenu);
             obj.componentMenu = [];
 
@@ -713,19 +687,27 @@ classdef MainGUI < handle
         function updateTreeView(obj)
             %updateTreeView - updates the Component pipeline view
             obj.ProgressBarTool.ShowProgressBar(0,'Updating Views');
-            for v=values(obj.componentNodes)
+            iconDir = fullfile(fileparts(mfilename('fullpath')),'..','..','Icons');
+            for key = keys(obj.componentNodes)
                 obj.ProgressBarTool.IncreaseProgressBar(1/length(obj.componentNodes));
-                cName=v{1}.UserData;
-                rootpath = GetFullPath(fullfile(fileparts(mfilename('fullpath')),'..','..'));
-                switch (obj.ProjectRunner.GetComponentStatus(cName))
+                name = key{1};
+                node = obj.componentNodes(name);
+                switch obj.ProjectRunner.GetComponentStatus(name)
                     case 'Invalid'
-                        setIcon(v{1},fullfile(rootpath,'/Icons/error.png'));
+                        icon = 'error.png';
                     case 'Configured'
-                        setIcon(v{1},fullfile(rootpath,'/Icons/configured1.png'));
+                        icon = 'configured1.png';
                     case 'Ready'
-                        setIcon(v{1},fullfile(rootpath,'/Icons/ready_1.png'));
+                        icon = 'ready_1.png';
                     case 'Completed'
-                        setIcon(v{1},fullfile(rootpath,'/Icons/success.png'));
+                        icon = 'success.png';
+                    otherwise
+                        continue
+                end
+                if obj.useNativeTree
+                    node.Icon = fullfile(iconDir,icon);
+                else
+                    setIcon(node,fullfile(iconDir,icon));
                 end
             end
             drawnow();
@@ -781,34 +763,71 @@ classdef MainGUI < handle
             delete(obj.componentMenu);
             if(~isempty(obj.ProjectRunner))
                 obj.ProgressBarTool.ShowProgressBar(0.1,'Initializing Tree');
-                delete(obj.treeNodes.Input.Children);
-                delete(obj.treeNodes.Processing.Children);
-                delete(obj.treeNodes.Output.Children);
-                
-                for v=values(obj.componentNodes)
-                    delete(v{1});
-                end
-                obj.componentNodes=containers.Map();
-                obj.pipelineTree.Root.Name=obj.ProjectRunner.Project.ProjectName;
+                obj.clearComponentNodes();
+                obj.setTreeProjectName(obj.ProjectRunner.Project.ProjectName);
                 for k=obj.ProjectRunner.GetInputComponentNames()
-                    v=uiw.widget.TreeNode('Name',k{1},'Parent',obj.treeNodes.Input,'UserData',k{1},'UIContextMenu',obj.buildContextMenu(k{1}));
-                    obj.componentNodes(k{1})=v;
+                    obj.addComponentNode(obj.treeNodes.Input,k{1});
                 end
                  obj.ProgressBarTool.ShowProgressBar(0.30);
                 for k=obj.ProjectRunner.GetProcessingComponentNames()
-                    v=uiw.widget.TreeNode('Name',k{1},'Parent',obj.treeNodes.Processing,'UserData',k{1},'UIContextMenu',obj.buildContextMenu(k{1}));
-                    obj.componentNodes(k{1})=v;
+                    obj.addComponentNode(obj.treeNodes.Processing,k{1});
                 end
                 obj.ProgressBarTool.ShowProgressBar(0.70);
                 for k=obj.ProjectRunner.GetOutputComponentNames()
-                    v=uiw.widget.TreeNode('Name',k{1},'Parent',obj.treeNodes.Output,'UserData',k{1},'UIContextMenu',obj.buildContextMenu(k{1}));
-                    obj.componentNodes(k{1})=v;
+                    obj.addComponentNode(obj.treeNodes.Output,k{1});
                 end
                 obj.ProgressBarTool.ShowProgressBar(1);
             end
 
         end
         
+        function setTreeProjectName(obj,name)
+            if obj.useNativeTree
+                obj.treeNodes.Project.Text = name;
+            else
+                obj.pipelineTree.Root.Name = name;
+            end
+        end
+
+        function addComponentNode(obj,parent,name)
+            menu = obj.buildContextMenu(name);
+            if obj.useNativeTree
+                node = uitreenode(parent,'Text',name,'NodeData',name,'ContextMenu',menu);
+            else
+                node = uiw.widget.TreeNode('Parent',parent,'Name',name,'UserData',name,'UIContextMenu',menu);
+            end
+            obj.componentNodes(name) = node;
+        end
+
+        function clearComponentNodes(obj)
+            for entry = values(obj.componentNodes)
+                node = entry{1};
+                if obj.useNativeTree
+                    delete(node.ContextMenu);
+                else
+                    delete(node.UIContextMenu);
+                end
+            end
+            obj.componentNodes = containers.Map();
+            delete(obj.treeNodes.Input.Children);
+            delete(obj.treeNodes.Processing.Children);
+            delete(obj.treeNodes.Output.Children);
+        end
+
+        function nativeTreeAction(obj,node,run)
+            delete(obj.componentMenu);
+            obj.componentMenu = [];
+            if ~isscalar(node) || ~isvalid(node) || isempty(node.NodeData) || ~isKey(obj.componentNodes,node.NodeData)
+                return
+            end
+            name = node.NodeData;
+            obj.componentMenu = uimenu(obj.window,'Text',name);
+            obj.addContextEntries(obj.componentMenu,name);
+            if run
+                obj.runComponent(name,true);
+            end
+        end
+
         function cm=buildContextMenu(obj,compName)
                 cm = uicontextmenu(obj.window);
                 obj.addContextEntries(cm,compName);
@@ -861,9 +880,13 @@ classdef MainGUI < handle
                 end
 
                 obj.ProjectRunner.ConfigureComponent(compName);
-                vo.TooltipString='';
+                if ~obj.useNativeTree
+                    vo.TooltipString='';
+                end
             catch e
-                 vo.TooltipString=e.message;
+                 if ~obj.useNativeTree
+                     vo.TooltipString=e.message;
+                 end
                 VERAErrorLog(['configureComponent:' compName], e);
                 scrollableErrordlg(['Could not be configured: ' e.message],'Configure Failed');
             end
@@ -890,9 +913,13 @@ classdef MainGUI < handle
                 obj.ProgressBarTool.suspendGUIWithMessage({'Running component ' compName});
 
                 obj.ProjectRunner.RunComponent(compName);
-                vo.TooltipString='';
+                if ~obj.useNativeTree
+                    vo.TooltipString='';
+                end
             catch e
-                vo.TooltipString=e.message;
+                if ~obj.useNativeTree
+                    vo.TooltipString=e.message;
+                end
                 VERAErrorLog(['runComponent:' compName], e);
                 scrollableErrordlg(e.message, ['Error running ' compName]);
                 success=0;
