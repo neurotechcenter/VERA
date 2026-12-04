@@ -64,7 +64,8 @@ classdef LoadThomasSegmentation < AComponent
 
             % Left
             Lvolout           = obj.CreateOutput(obj.LeftVolumeIdentifier);
-            Lnii_path_reslice = fullfile(segmentationPath, 'left', 'thomasfull_L_reslice.nii.gz');
+            % Lnii_path_reslice = fullfile(segmentationPath, 'left', 'thomasfull_L_reslice.nii.gz');
+            Lnii_path_reslice = fullfile(segmentationFolder, 'left', 'thomasfull_L_reslice.nii.gz');
 
             reslice_nii(Lnii_path, Lnii_path_reslice); % needed to reslice because the tolerance of 0 is too low for FGATIR image
 
@@ -72,7 +73,8 @@ classdef LoadThomasSegmentation < AComponent
 
             % Right
             Rvolout           = obj.CreateOutput(obj.RightVolumeIdentifier);
-            Rnii_path_reslice = fullfile(segmentationPath, 'right', 'thomasfull_R_reslice.nii.gz');
+            % Rnii_path_reslice = fullfile(segmentationPath, 'right', 'thomasfull_R_reslice.nii.gz');
+            Rnii_path_reslice = fullfile(segmentationFolder, 'right', 'thomasfull_R_reslice.nii.gz');
 
             reslice_nii(Rnii_path, Rnii_path_reslice);
 
@@ -80,7 +82,10 @@ classdef LoadThomasSegmentation < AComponent
 
             % Path
             pathInfo      = obj.CreateOutput(obj.SegmentationPathIdentifier);
-            pathInfo.Path = segmentationPath;
+
+            % pathInfo.Path = segmentationPath;
+            [~, componentName, extension] = fileparts(obj.ComponentPath);
+            pathInfo.Path = fullfile('.', [componentName extension], 'Segmentation');
 
         end
     end

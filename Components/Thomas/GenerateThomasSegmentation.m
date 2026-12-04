@@ -166,7 +166,10 @@ classdef GenerateThomasSegmentation < AComponent
 
             % Path
             pathInfo      = obj.CreateOutput(obj.SegmentationPathIdentifier);
-            pathInfo.Path = segmentationPath;
+
+            % pathInfo.Path = segmentationPath;
+            [~, componentName, extension] = fileparts(obj.ComponentPath);
+            pathInfo.Path = fullfile('.', [componentName extension], 'Segmentation');
 
         end
     end
