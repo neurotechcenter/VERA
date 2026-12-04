@@ -217,10 +217,11 @@ classdef Table < uiw.abstract.JavaControl
             
             % Create the table on a scroll pane
             obj.createScrollPaneJControl('com.mathworks.consulting.widgets.table.Table',obj.JTableModel);
-            obj.JControl.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION)
-            obj.JControl.getTableHeader().setReorderingAllowed(false)
-            obj.JControl.setAutoCreateColumnsFromModel(false)
-            obj.JControl.setFillsViewportHeight(true)
+            javaMethodEDT('setSelectionMode', obj.JControl, javax.swing.ListSelectionModel.SINGLE_SELECTION)
+            jTableHeader = javaMethodEDT('getTableHeader', obj.JControl);
+            javaMethodEDT('setReorderingAllowed', jTableHeader, false)
+            javaMethodEDT('setAutoCreateColumnsFromModel', obj.JControl, false)
+            javaMethodEDT('setFillsViewportHeight', obj.JControl, true)
             
             % Get selection model
             obj.JSelectionModel = obj.constructJObj(obj.JControl.getSelectionModel());
@@ -719,8 +720,9 @@ classdef Table < uiw.abstract.JavaControl
             % Ensure the construction is complete
             if obj.IsConstructed
                 
-                obj.JScrollPane.repaint(obj.JScrollPane.getBounds())
-                obj.JScrollPane.setViewportView(obj.JControl)
+                jBounds = javaMethodEDT('getBounds', obj.JScrollPane);
+                javaMethodEDT('repaint', obj.JScrollPane, jBounds)
+                javaMethodEDT('setViewportView', obj.JScrollPane, obj.JControl)
                 
                 % Set the column editability
                 jEditableArray = obj.JTableModel.isEditable();
@@ -729,12 +731,12 @@ classdef Table < uiw.abstract.JavaControl
                     if idx <= numel(obj.ColumnEditable)
                         thisValue = obj.ColumnEditable(idx) && thisValue;
                     end
-                    jEditableArray.set(idx-1, thisValue);
+                    javaMethodEDT('set', jEditableArray, idx-1, thisValue);
                 end
-                obj.JTableModel.setEditable(jEditableArray);
+                javaMethodEDT('setEditable', obj.JTableModel, jEditableArray);
                 
                 % Repaint to show everything correctly
-                obj.JControl.repaint();
+                javaMethodEDT('repaint', obj.JControl);
                 
             end %if obj.IsConstructed
             

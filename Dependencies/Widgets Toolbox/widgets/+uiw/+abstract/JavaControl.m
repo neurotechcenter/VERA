@@ -249,8 +249,8 @@ classdef (Abstract) JavaControl < uiw.abstract.WidgetContainer & uiw.mixin.HasKe
         function setFocusProps(obj,jObj)
             % Set Java control focusability and tab order
             
-            jObj.putClientProperty('TabCycleParticipant', true);
-            jObj.setFocusable(true);
+            javaMethodEDT('putClientProperty', jObj, 'TabCycleParticipant', true);
+            javaMethodEDT('setFocusable', jObj, true);
             
             CbProps = handle(jObj,'CallbackProperties');
             CbProps.FocusGainedCallback = @(h,e)onFocusGained(obj,h,e);
@@ -327,11 +327,11 @@ classdef (Abstract) JavaControl < uiw.abstract.WidgetContainer & uiw.mixin.HasKe
                 for idx = 1:numel(obj.JScrollPane)
                     sb1 = get(obj.JScrollPane(idx),'VerticalScrollBar');
                     sb2 = get(obj.JScrollPane(idx),'HorizontalScrollBar');
-                    sb1.setEnabled(IsEnable);
-                    sb2.setEnabled(IsEnable);
+                    javaMethodEDT('setEnabled', sb1, IsEnable);
+                    javaMethodEDT('setEnabled', sb2, IsEnable);
                 end
                 for idx = 1:numel(obj.JControl)
-                    obj.JControl(idx).setEnabled(IsEnable);
+                    javaMethodEDT('setEnabled', obj.JControl(idx), IsEnable);
                 end
                 
             end %if obj.IsConstructed
@@ -351,9 +351,9 @@ classdef (Abstract) JavaControl < uiw.abstract.WidgetContainer & uiw.mixin.HasKe
                 % Set the font
                 for idx = 1:numel(obj.JControl)
                     j = obj.JControl(idx);
-                    j.setFont(obj.getJFont());
-                    j.setBackground( obj.rgbToJavaColor(obj.BackgroundColor) );
-                    j.setForeground( obj.rgbToJavaColor(obj.ForegroundColor) );
+                    javaMethodEDT('setFont', j, obj.getJFont());
+                    javaMethodEDT('setBackground', j, obj.rgbToJavaColor(obj.BackgroundColor));
+                    javaMethodEDT('setForeground', j, obj.rgbToJavaColor(obj.ForegroundColor));
                 end
                 
             end %if obj.IsConstructed
@@ -381,7 +381,7 @@ classdef (Abstract) JavaControl < uiw.abstract.WidgetContainer & uiw.mixin.HasKe
             % Convert a MATLAB RGB vector into a Java color resource
             
             validateattributes(rgbColor,{'double'},{'<=',1,'>=',0,'numel',3})
-            jColor = javax.swing.plaf.ColorUIResource(rgbColor(1),rgbColor(2),rgbColor(3));
+            jColor = javaObjectEDT('javax.swing.plaf.ColorUIResource',rgbColor(1),rgbColor(2),rgbColor(3));
             
         end %function
         

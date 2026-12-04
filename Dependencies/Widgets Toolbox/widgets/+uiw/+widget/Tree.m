@@ -213,7 +213,7 @@ classdef Tree < uiw.abstract.JavaControl
             
             % Set defaults
             obj.SelectionType = 'single'; % Single selection
-            obj.JControl.setRowHeight(-1); % Auto row height (for font changes)
+            javaMethodEDT('setRowHeight', obj.JControl, -1); % Auto row height (for font changes)
             
             % Set the java tree callbacks
             CbProps = handle(obj.JControl,'CallbackProperties');
@@ -231,10 +231,10 @@ classdef Tree < uiw.abstract.JavaControl
             
             % Set up drag and drop
             obj.JDropTarget = obj.constructJObj('java.awt.dnd.DropTarget');
-            obj.JControl.setDropTarget(obj.JDropTarget);
+            javaMethodEDT('setDropTarget', obj.JControl, obj.JDropTarget);
             obj.JTransferHandler = obj.constructJObj(...
                 'com.mathworks.consulting.widgets.tree.TreeTransferHandler');
-            obj.JControl.setTransferHandler(obj.JTransferHandler);
+            javaMethodEDT('setTransferHandler', obj.JControl, obj.JTransferHandler);
             
             % Set up drop target callbacks
             CbProps = handle(obj.JDropTarget,'CallbackProperties');
@@ -334,7 +334,7 @@ classdef Tree < uiw.abstract.JavaControl
             
             if ~isempty([obj.JModel]) && ishandle(nObj.JNode)
                 obj.CallbacksEnabled = false;
-                obj.JModel.nodeChanged(nObj.JNode);
+                javaMethodEDT('nodeChanged', obj.JModel, nObj.JNode);
                 obj.CallbacksEnabled = true;
             end
             
@@ -781,7 +781,7 @@ classdef Tree < uiw.abstract.JavaControl
                 value = strcmp(value,'on');
             end
             validateattributes(value,{'numeric','logical'},{'scalar'});
-            obj.JControl.setDragEnabled(logical(value));
+            javaMethodEDT('setDragEnabled', obj.JControl, logical(value));
         end
         
         
@@ -805,8 +805,8 @@ classdef Tree < uiw.abstract.JavaControl
             end
             validateattributes(value,{'numeric','logical'},{'scalar'});
             value = logical(value);
-            obj.JControl.setRootVisible(value); %show/hide root
-            obj.JControl.setShowsRootHandles(~value); %hide/show top level handles
+            javaMethodEDT('setRootVisible', obj.JControl, value); %show/hide root
+            javaMethodEDT('setShowsRootHandles', obj.JControl, ~value); %hide/show top level handles
         end
         
         
@@ -822,16 +822,16 @@ classdef Tree < uiw.abstract.JavaControl
             obj.CallbacksEnabled = false;
             if isempty(value)
                 if ~isempty(obj.JControl.getSelectionPath)
-                    obj.JControl.setSelectionPath([])
+                    javaMethodEDT('setSelectionPath', obj.JControl, [])
                 end
             elseif isa(value,'uiw.widget.TreeNode')
                 if isscalar(value)
-                    obj.JControl.setSelectionPath(value.JNode.getTreePath());
+                    javaMethodEDT('setSelectionPath', obj.JControl, value.JNode.getTreePath());
                 else
                     for idx = numel(value):-1:1 %preallocate by reversing
                         path(idx) = value(idx).JNode.getTreePath();
                     end
-                    obj.JControl.setSelectionPaths(path);
+                    javaMethodEDT('setSelectionPaths', obj.JControl, path);
                 end
             else
                 error('Expected TreeNode or empty array');
@@ -863,7 +863,7 @@ classdef Tree < uiw.abstract.JavaControl
                     mode = obj.JSelModel.DISCONTIGUOUS_TREE_SELECTION;
             end
             obj.CallbacksEnabled = false;
-            obj.JSelModel.setSelectionMode(mode);
+            javaMethodEDT('setSelectionMode', obj.JSelModel, mode);
             obj.CallbacksEnabled = true;
         end
         

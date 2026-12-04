@@ -272,7 +272,7 @@ classdef TreeNode < uiw.mixin.AssignPVPairs & matlab.mixin.Heterogeneous
             IconData = javaObjectEDT('javax.swing.ImageIcon',icon);
             
             % Update the icon in the node
-            setIcon(obj.JNode, IconData);
+            javaMethodEDT('setIcon', obj.JNode, IconData);
             
             % Notify the model about the update
             nodeChanged(obj.Tree, obj)
@@ -395,7 +395,7 @@ classdef TreeNode < uiw.mixin.AssignPVPairs & matlab.mixin.Heterogeneous
             value = nObj.JNode.getUserObject();
         end
         function set.Name(nObj,value)
-            nObj.JNode.setUserObject(value);
+            javaMethodEDT('setUserObject', nObj.JNode, value);
             nodeChanged(nObj.Tree,nObj);
         end
         
@@ -404,7 +404,7 @@ classdef TreeNode < uiw.mixin.AssignPVPairs & matlab.mixin.Heterogeneous
             value = char(nObj.JNode.getTooltipString());
         end
         function set.TooltipString(nObj,value)
-            nObj.JNode.setTooltipString(java.lang.String(value));
+            javaMethodEDT('setTooltipString', nObj.JNode, java.lang.String(value));
         end
         
         % Parent
