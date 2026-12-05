@@ -27,7 +27,7 @@ classdef ClassicHyperlinkAdapter < handle
 
     properties (SetAccess = private)
         Control  % a classic uicontrol('Style','pushbutton') handle
-        MaxWidth % cap on the auto-sized Control width, in pixels (Inf = uncapped)
+        MaxWidth % pixel width or a function returning the current available width
     end
 
     methods
@@ -45,14 +45,13 @@ classdef ClassicHyperlinkAdapter < handle
 
         function set.Text(obj, v)
             obj.Control.String = v;
-            % Shrink-or-grow the control to exactly fit v (up to
-            % MaxWidth), so the full text is always visible rather than
-            % silently truncated by a fixed-width box - Extent gives the
-            % pixel size the current String actually needs to render.
-            ext = get(obj.Control, 'Extent');
-            pos = get(obj.Control, 'Position');
-            pos(3) = min(ext(3), obj.MaxWidth);
-            set(obj.Control, 'Position', pos);
+            maxWidth = obj.MaxWidth;
+            if isa(maxWidth, 'function_handle')
+                maxWidth = maxWidth();
+            end
+            bounds = obj.Control.Position;
+            bounds(3) = min(ceil(obj.Control.Extent(3)) + 4, maxWidth);
+            obj.Control.Position = bounds;
         end
 
         function v = get.Tooltip(obj)
